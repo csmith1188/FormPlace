@@ -1,11 +1,12 @@
-require('dotenv').config();
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, 'site.env') });
+require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const ioClient = require('socket.io-client');
 const session = require('express-session');
 const SQLiteStore = require('connect-sqlite3')(session);
-const path = require('path');
 const rateLimit = require('express-rate-limit');
 const { PNG } = require('pngjs');
 
@@ -13,16 +14,28 @@ const { initDB, getCanvasState, placePixel, getUserById, updateUserBalance, crea
 const { router: authRouter, isAuthenticated } = require('./routes/auth');
 const { calculatePrice, purchasePixels } = require('./utils/digipogs');
 const { validateCoordinates, validateColor } = require('./utils/canvas');
+const { getFormbarApiUrl } = require('./lib/formbar-urls');
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 
 const PORT = process.env.PORT || 3000;
-const AUTH_URL = process.env.AUTH_URL || 'https://formbar.yorktechapps.com';
-const THIS_URL = process.env.THIS_URL || `http://localhost:${PORT}`;
+// Formbar RC: Socket.IO / REST go to the API host (login uses the client host, see routes/auth.js)
+const FORMBAR_API_URL = getFormbarApiUrl();
+const THIS_URL = (process.env.THIS_URL || `http://localhost:${PORT}`).replace(/\/login\/?$/i, '').replace(/\/+$/, '');
 const API_KEY = process.env.API_KEY || '';
 const APP_ACCOUNT_ID = parseInt(process.env.APP_ACCOUNT_ID || '0'); // Formbar account ID to receive digipogs
+
+const INFINITE_PIXELS_FORMBAR_ID = 98;
+
+function hasInfinitePixels(user) {
+    return user && Number(user.formbar_id) === INFINITE_PIXELS_FORMBAR_ID;
+}
+
+function getDisplayedPixelBalance(user) {
+    return hasInfinitePixels(user) ? '∞' : user.pixel_balance;
+}
 
 function getPositiveIntEnv(name, fallback) {
     const rawValue = process.env[name];
@@ -131,8 +144,8 @@ function canvas2DToPngBuffer(canvas2D, scale = 1) {
 
 // Create Socket.io client connection to Formbar for Digipogs transfers
 let formbarSocket = null;
-if (API_KEY && AUTH_URL) {
-    formbarSocket = ioClient(AUTH_URL, {
+if (API_KEY && FORMBAR_API_URL) {
+    formbarSocket = ioClient(FORMBAR_API_URL, {
         extraHeaders: {
             api: API_KEY
         }
@@ -147,9 +160,16 @@ if (API_KEY && AUTH_URL) {
     });
 
     formbarSocket.on('connect_error', (error) => {
-        console.error('Formbar connection error:', error);
+        console.error('Formbar connection error:', error.message);
     });
 }
+
+// Behind an HTTPS reverse proxy: trust the proxy so secure cookies work
+app.set('trust proxy', 1);
+
+const isHttps =
+    String(process.env.NODE_ENV || '').toLowerCase() === 'production' ||
+    /^https:\/\//i.test(THIS_URL);
 
 // Session middleware
 const sessionMiddleware = session({
@@ -157,7 +177,11 @@ const sessionMiddleware = session({
     secret: process.env.SESSION_SECRET || 'change-this-secret',
     resave: false,
     saveUninitialized: false,
-    cookie: { secure: false } // Set to true if using HTTPS
+    cookie: {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: isHttps // true automatically when THIS_URL is https or NODE_ENV=production
+    }
 });
 
 app.use(sessionMiddleware);
@@ -209,8 +233,9 @@ app.get('/', isAuthenticated, async (req, res) => {
         res.render('index', {
             user: {
                 displayName: req.session.user,
-                pixelBalance: user ? user.pixel_balance : 0,
-                userId: req.session.userId
+                pixelBalance: user ? getDisplayedPixelBalance(user) : 0,
+                userId: req.session.userId,
+                hasInfinitePixels: hasInfinitePixels(user)
             },
             canvasState: canvasState
         });
@@ -312,7 +337,7 @@ io.on('connection', async (socket) => {
         const user = await getUserById(socket.userId);
         
         socket.emit('canvasState', canvasState);
-        socket.emit('balanceUpdate', user ? user.pixel_balance : 0);
+        socket.emit('balanceUpdate', user ? getDisplayedPixelBalance(user) : 0);
     } catch (error) {
         console.error('Error sending initial state:', error);
     }
@@ -339,13 +364,14 @@ io.on('connection', async (socket) => {
                 socket.emit('error', { message: 'User not found' });
                 return;
             }
+            const infinitePixels = hasInfinitePixels(user);
 
             // Check current color at this coordinate
             const existingColor = await getPixelColorAt(x, y);
             const isSameColor = existingColor && existingColor.toLowerCase() === color.toLowerCase();
 
             if (!isSameColor) {
-                if (user.pixel_balance <= 0) {
+                if (!infinitePixels && user.pixel_balance <= 0) {
                     socket.emit('error', { message: 'Insufficient pixel balance' });
                     return;
                 }
@@ -356,7 +382,7 @@ io.on('connection', async (socket) => {
             
             // Decrement balance only if color actually changed
             let newBalance = user.pixel_balance;
-            if (!isSameColor) {
+            if (!isSameColor && !infinitePixels) {
                 newBalance = user.pixel_balance - 1;
                 await updateUserBalance(socket.userId, newBalance);
                 socket.emit('balanceUpdate', newBalance);
@@ -386,6 +412,10 @@ io.on('connection', async (socket) => {
             const user = await getUserById(socket.userId);
             if (!user) {
                 socket.emit('purchaseError', { message: 'User not found' });
+                return;
+            }
+            if (hasInfinitePixels(user)) {
+                socket.emit('purchaseError', { message: 'You already have unlimited pixels.' });
                 return;
             }
 
@@ -440,7 +470,7 @@ io.on('connection', async (socket) => {
     socket.on('getBalance', async () => {
         try {
             const user = await getUserById(socket.userId);
-            socket.emit('balanceUpdate', user ? user.pixel_balance : 0);
+            socket.emit('balanceUpdate', user ? getDisplayedPixelBalance(user) : 0);
         } catch (error) {
             console.error('Error getting balance:', error);
         }
@@ -467,4 +497,3 @@ async function startServer() {
 }
 
 startServer();
-

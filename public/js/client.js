@@ -28,12 +28,12 @@ canvas.style.width = (canvas.width * SCALE) + 'px';
 canvas.style.height = (canvas.height * SCALE) + 'px';
 canvas.style.imageRendering = 'pixelated';
 
-// Initialize canvas with white background
+// Initialize canvas with light grey background
 function initCanvas() {
-    // Create a white canvas
+    // Create a light grey canvas
     for (let y = 0; y < 64; y++) {
         for (let x = 0; x < 128; x++) {
-            currentCanvas[`${x},${y}`] = '#000000';
+            currentCanvas[`${x},${y}`] = '#D3D3D3';
         }
     }
     drawCanvas();
@@ -42,7 +42,7 @@ function initCanvas() {
 // Draw the canvas
 function drawCanvas() {
     // Clear canvas
-    ctx.fillStyle = '#000000';
+    ctx.fillStyle = '#D3D3D3';
     ctx.fillRect(0, 0, 128, 64);
 
     // Draw all pixels
@@ -84,7 +84,7 @@ canvas.addEventListener('click', (e) => {
     // Validate coordinates
     if (x >= 0 && x < 128 && y >= 0 && y < 64) {
         const key = `${x},${y}`;
-        const existingColor = currentCanvas[key] || '#000000';
+        const existingColor = currentCanvas[key] || '#D3D3D3';
 
         if (dropperMode) {
             // Set selected color to the color at the clicked pixel
@@ -123,8 +123,10 @@ socket.on('canvasUpdate', (data) => {
 });
 
 socket.on('balanceUpdate', (balance) => {
-    document.getElementById('pixelBalance').textContent = balance;
-    document.getElementById('pixelBalanceText').textContent = balance;
+    const pixelBalance = document.getElementById('pixelBalance');
+    const pixelBalanceText = document.getElementById('pixelBalanceText');
+    if (pixelBalance) pixelBalance.textContent = balance;
+    if (pixelBalanceText) pixelBalanceText.textContent = balance;
 });
 
 socket.on('error', (data) => {
@@ -220,4 +222,3 @@ socket.on('purchaseError', (data) => {
 
 // Request balance on load
 socket.emit('getBalance');
-

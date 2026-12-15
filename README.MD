@@ -36,12 +36,13 @@ FormPlace is a collaborative pixel canvas app inspired by r/place, using Formbar
    npm install
    ```
 
-3. Create a `.env` file in the project root:
+3. Create a `site.env` or `.env` file in the project root:
 
    ```env
    PORT=3000
    THIS_URL=http://localhost:3000
-   AUTH_URL=https://formbar.yorktechapps.com
+   FORMBAR_CLIENT_URL=https://formbeta.yorktechapps.com
+   FORMBAR_API_URL=https://formbarapi.yorktechapps.com
    SESSION_SECRET=replace-with-a-strong-secret
    API_KEY=
    APP_ACCOUNT_ID=0
@@ -57,11 +58,18 @@ FormPlace is a collaborative pixel canvas app inspired by r/place, using Formbar
 
 5. Open `http://localhost:3000`.
 
+`site.env` is loaded before `.env`; environment variables already set by the
+host take precedence over both files. For other users to complete login, set
+`THIS_URL` to the app's reachable base URL (not `localhost`), without a
+`/login` suffix. For example, on a shared local network use the server's
+reachable LAN address.
+
 ## Environment Variables
 
 - `PORT`: HTTP server port (default `3000`)
 - `THIS_URL`: Public base URL of this app (used for OAuth callback URLs)
-- `AUTH_URL`: Formbar base URL
+- `FORMBAR_CLIENT_URL`: Formbar RC client host (login / OAuth). Local Formbar.js: `http://localhost:5173`
+- `FORMBAR_API_URL`: Formbar RC API host (token verification + Socket.IO). Local Formbar.js: `http://localhost:420`
 - `SESSION_SECRET`: Session signing secret
 - `API_KEY`: API key used to connect to Formbar Socket endpoint
 - `APP_ACCOUNT_ID`: Formbar account ID that receives Digipogs payments
@@ -255,8 +263,8 @@ The front-end and server exchange these main events:
 
 ## Troubleshooting
 
-- **OAuth redirect loops**: verify `THIS_URL` matches how you access the app.
-- **Formbar purchase errors**: verify `API_KEY`, `AUTH_URL`, and `APP_ACCOUNT_ID`.
+- **OAuth redirect loops**: verify `THIS_URL` matches how you access the app (exact public base, no `/login`). Failed token checks return a 401 page instead of redirecting back to Formbar.
+- **Formbar purchase errors**: verify `API_KEY` (must be a current Formbar RC key), `FORMBAR_API_URL`, and `APP_ACCOUNT_ID`.
 - **Session issues**: set a strong `SESSION_SECRET` and restart server after updating env.
 
 ## License

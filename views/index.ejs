@@ -30,9 +30,13 @@
                 <canvas id="canvas" width="128" height="64"></canvas>
                 <div class="canvas-info">
                     <p>Click on the canvas to place a pixel</p>
-                    <p>You have <strong id="pixelBalanceText">
-                            <%= user.pixelBalance %>
-                        </strong> pixels remaining</p>
+                    <% if (user.hasInfinitePixels) { %>
+                        <p>You have unlimited pixels</p>
+                    <% } else { %>
+                        <p>You have <strong id="pixelBalanceText">
+                                <%= user.pixelBalance %>
+                            </strong> pixels remaining</p>
+                    <% } %>
                 </div>
             </div>
 
@@ -43,27 +47,29 @@
                     <button type="button" id="colorDropper" class="btn btn-secondary">Dropper</button>
                 </div>
 
-                <div class="purchase-section">
-                    <h2>Purchase Pixels</h2>
-                    <div class="pixel-packs">
-                        <button class="pack-btn" data-pack="10">
-                            <div class="pack-size">10 Pixels</div>
-                            <div class="pack-price">10 Digipogs</div>
-                        </button>
-                        <button class="pack-btn" data-pack="25">
-                            <div class="pack-size">25 Pixels</div>
-                            <div class="pack-price">22.5 Digipogs (10% off)</div>
-                        </button>
-                        <button class="pack-btn" data-pack="50">
-                            <div class="pack-size">50 Pixels</div>
-                            <div class="pack-price">42.5 Digipogs (15% off)</div>
-                        </button>
-                        <button class="pack-btn" data-pack="100">
-                            <div class="pack-size">100 Pixels</div>
-                            <div class="pack-price">80 Digipogs (20% off)</div>
-                        </button>
+                <% if (!user.hasInfinitePixels) { %>
+                    <div class="purchase-section">
+                        <h2>Purchase Pixels</h2>
+                        <div class="pixel-packs">
+                            <button class="pack-btn" data-pack="10">
+                                <div class="pack-size">10 Pixels</div>
+                                <div class="pack-price">10 Digipogs</div>
+                            </button>
+                            <button class="pack-btn" data-pack="25">
+                                <div class="pack-size">25 Pixels</div>
+                                <div class="pack-price">22.5 Digipogs (10% off)</div>
+                            </button>
+                            <button class="pack-btn" data-pack="50">
+                                <div class="pack-size">50 Pixels</div>
+                                <div class="pack-price">42.5 Digipogs (15% off)</div>
+                            </button>
+                            <button class="pack-btn" data-pack="100">
+                                <div class="pack-size">100 Pixels</div>
+                                <div class="pack-price">80 Digipogs (20% off)</div>
+                            </button>
+                        </div>
                     </div>
-                </div>
+                <% } %>
             </div>
         </main>
     </div>

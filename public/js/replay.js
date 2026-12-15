@@ -23,9 +23,9 @@ let replayInterval = null;
 let baseSpeed = 100; // milliseconds per pixel at 1x speed
 let currentSpeed = baseSpeed;
 
-// Initialize canvas (white)
+// Initialize canvas (light grey)
 function initCanvas() {
-    ctx.fillStyle = '#000000';
+    ctx.fillStyle = '#D3D3D3';
     ctx.fillRect(0, 0, 128, 64);
 }
 
@@ -141,4 +141,3 @@ updateDisplay();
 
 // Auto-play on load (optional - comment out if you don't want this)
 // play();
-

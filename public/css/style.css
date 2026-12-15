@@ -63,7 +63,7 @@ main {
 #canvas, #replayCanvas {
     border: 2px solid #ddd;
     border-radius: 5px;
-    background: white;
+    background: #D3D3D3;
     cursor: crosshair;
     box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
 }
@@ -381,4 +381,3 @@ main {
 .replay-info strong {
     color: #667eea;
 }
-
