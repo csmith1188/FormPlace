@@ -44,8 +44,7 @@ FormPlace is a collaborative pixel canvas app inspired by r/place, using Formbar
    FORMBAR_CLIENT_URL=https://formbeta.yorktechapps.com
    FORMBAR_API_URL=https://formbarapi.yorktechapps.com
    SESSION_SECRET=replace-with-a-strong-secret
-   API_KEY=
-   APP_ACCOUNT_ID=0
+   APP_POOL_ID=33
    API_RATE_LIMIT_WINDOW_MS=60000
    API_RATE_LIMIT_MAX=120
    ```
@@ -71,8 +70,7 @@ reachable LAN address.
 - `FORMBAR_CLIENT_URL`: Formbar RC client host (login / OAuth). Local Formbar.js: `http://localhost:5173`
 - `FORMBAR_API_URL`: Formbar RC API host (token verification + Socket.IO). Local Formbar.js: `http://localhost:420`
 - `SESSION_SECRET`: Session signing secret
-- `API_KEY`: API key used to connect to Formbar Socket endpoint
-- `APP_ACCOUNT_ID`: Formbar account ID that receives Digipogs payments
+- `APP_POOL_ID`: Formbar pool ID that receives purchase payments (default `33`; accepts `0` or any non-negative safe integer)
 - `API_RATE_LIMIT_WINDOW_MS`: Rate-limit window size for `/api/*` routes in milliseconds (default `60000`)
 - `API_RATE_LIMIT_MAX`: Max `/api/*` requests allowed per IP during each window (default `120`)
 
@@ -264,7 +262,7 @@ The front-end and server exchange these main events:
 ## Troubleshooting
 
 - **OAuth redirect loops**: verify `THIS_URL` matches how you access the app (exact public base, no `/login`). Failed token checks return a 401 page instead of redirecting back to Formbar.
-- **Formbar purchase errors**: verify `API_KEY` (must be a current Formbar RC key), `FORMBAR_API_URL`, and `APP_ACCOUNT_ID`.
+- **Formbar purchase errors**: verify `FORMBAR_API_URL`, that `APP_POOL_ID` identifies an available Formbar pool, and that your Formbar account has a valid 4-6 digit PIN. Purchases use the OAuth Bearer token from the current login session.
 - **Session issues**: set a strong `SESSION_SECRET` and restart server after updating env.
 
 ## License

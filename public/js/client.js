@@ -148,8 +148,8 @@ packButtons.forEach(btn => {
         selectedPackSize = parseInt(btn.dataset.pack);
         const packData = {
             10: { price: 10, discount: '0%' },
-            25: { price: 22.5, discount: '10%' },
-            50: { price: 42.5, discount: '15%' },
+            25: { price: 23, discount: '8%' },
+            50: { price: 43, discount: '14%' },
             100: { price: 80, discount: '20%' }
         };
         const data = packData[selectedPackSize];
@@ -216,7 +216,14 @@ socket.on('purchaseSuccess', (data) => {
 });
 
 socket.on('purchaseError', (data) => {
-    purchaseMessage.textContent = 'Error: ' + data.message;
+    const errorMessage = data && data.message;
+    purchaseMessage.textContent = 'Error: ' + (
+        typeof errorMessage === 'string'
+            ? errorMessage
+            : errorMessage == null
+                ? 'Purchase failed'
+                : JSON.stringify(errorMessage)
+    );
     purchaseMessage.className = 'message error';
 });
 

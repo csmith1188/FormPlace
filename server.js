@@ -4,7 +4,6 @@ require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-const ioClient = require('socket.io-client');
 const session = require('express-session');
 const SQLiteStore = require('connect-sqlite3')(session);
 const rateLimit = require('express-rate-limit');
@@ -14,7 +13,8 @@ const { initDB, getCanvasState, placePixel, getUserById, updateUserBalance, crea
 const { router: authRouter, isAuthenticated } = require('./routes/auth');
 const { calculatePrice, purchasePixels } = require('./utils/digipogs');
 const { validateCoordinates, validateColor } = require('./utils/canvas');
-const { getFormbarApiUrl } = require('./lib/formbar-urls');
+const { getFormbarApiBase } = require('./lib/formbar-urls');
+const { parseFormbarPoolId } = require('./lib/formbar-pool');
 
 const app = express();
 const server = http.createServer(app);
@@ -22,10 +22,9 @@ const io = new Server(server);
 
 const PORT = process.env.PORT || 3000;
 // Formbar RC: Socket.IO / REST go to the API host (login uses the client host, see routes/auth.js)
-const FORMBAR_API_URL = getFormbarApiUrl();
+const FORMBAR_API_BASE = getFormbarApiBase();
 const THIS_URL = (process.env.THIS_URL || `http://localhost:${PORT}`).replace(/\/login\/?$/i, '').replace(/\/+$/, '');
-const API_KEY = process.env.API_KEY || '';
-const APP_ACCOUNT_ID = parseInt(process.env.APP_ACCOUNT_ID || '0'); // Formbar account ID to receive digipogs
+const APP_POOL_ID = parseFormbarPoolId(process.env.APP_POOL_ID);
 
 const INFINITE_PIXELS_FORMBAR_ID = 98;
 
@@ -140,28 +139,6 @@ function canvas2DToPngBuffer(canvas2D, scale = 1) {
     }
 
     return PNG.sync.write(png);
-}
-
-// Create Socket.io client connection to Formbar for Digipogs transfers
-let formbarSocket = null;
-if (API_KEY && FORMBAR_API_URL) {
-    formbarSocket = ioClient(FORMBAR_API_URL, {
-        extraHeaders: {
-            api: API_KEY
-        }
-    });
-
-    formbarSocket.on('connect', () => {
-        console.log('Connected to Formbar for Digipogs transfers');
-    });
-
-    formbarSocket.on('disconnect', () => {
-        console.log('Disconnected from Formbar');
-    });
-
-    formbarSocket.on('connect_error', (error) => {
-        console.error('Formbar connection error:', error.message);
-    });
 }
 
 // Behind an HTTPS reverse proxy: trust the proxy so secure cookies work
@@ -377,13 +354,10 @@ io.on('connection', async (socket) => {
                 }
             }
 
-            // Place pixel
             await placePixel(x, y, color, socket.userId);
             
-            // Decrement balance only if color actually changed
-            let newBalance = user.pixel_balance;
             if (!isSameColor && !infinitePixels) {
-                newBalance = user.pixel_balance - 1;
+                const newBalance = user.pixel_balance - 1;
                 await updateUserBalance(socket.userId, newBalance);
                 socket.emit('balanceUpdate', newBalance);
             }
@@ -419,33 +393,33 @@ io.on('connection', async (socket) => {
                 return;
             }
 
-            // Check if Formbar connection is available
-            if (!formbarSocket || !formbarSocket.connected) {
-                socket.emit('purchaseError', { message: 'Formbar service unavailable. Please try again later.' });
+            if (APP_POOL_ID === null) {
+                socket.emit('purchaseError', {
+                    message: 'Application is misconfigured. APP_POOL_ID must be a non-negative integer Formbar pool ID.'
+                });
                 return;
             }
 
-            // Check if app account ID is configured
-            if (!APP_ACCOUNT_ID || APP_ACCOUNT_ID === 0) {
-                socket.emit('purchaseError', { message: 'Application not configured. Please contact administrator.' });
+            const formbarToken = socket.request.session?.formbarToken;
+            if (!formbarToken || !FORMBAR_API_BASE) {
+                socket.emit('purchaseError', { message: 'Formbar login expired or service unavailable. Please sign in again.' });
                 return;
             }
 
-            // Make Digipogs transfer via WebSocket
-            const result = await purchasePixels(
-                formbarSocket,
+            await purchasePixels(
+                FORMBAR_API_BASE,
+                formbarToken,
                 user.formbar_id,
-                APP_ACCOUNT_ID,
+                APP_POOL_ID,
+                'pool',
                 packSize,
                 pin,
                 priceInfo.totalPrice
             );
 
-            // Update user balance
             const newBalance = user.pixel_balance + packSize;
             await updateUserBalance(socket.userId, newBalance);
 
-            // Record transaction
             await createTransaction(
                 socket.userId,
                 packSize,

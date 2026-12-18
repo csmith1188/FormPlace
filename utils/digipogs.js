@@ -1,8 +1,8 @@
 // Pricing table (base rate: 1 Digipog per pixel + tier discounts)
 const PRICING = {
     10: { pricePerPixel: 1.0, totalPrice: 10, discount: 0 },
-    25: { pricePerPixel: 0.9, totalPrice: 22.5, discount: 10 },
-    50: { pricePerPixel: 0.85, totalPrice: 42.5, discount: 15 },
+    25: { pricePerPixel: 0.92, totalPrice: 23, discount: 8 },
+    50: { pricePerPixel: 0.86, totalPrice: 43, discount: 14 },
     100: { pricePerPixel: 0.8, totalPrice: 80, discount: 20 }
 };
 
@@ -18,68 +18,111 @@ function calculatePrice(packSize) {
     return PRICING[packSize];
 }
 
+function formatErrorValue(value) {
+    if (typeof value === 'string') {
+        return value;
+    }
+    if (value == null) {
+        return '';
+    }
+    if (Array.isArray(value)) {
+        return value.map(formatErrorValue).filter(Boolean).join('; ');
+    }
+    if (typeof value === 'object') {
+        for (const key of ['message', 'error', 'detail', 'details', 'errors', 'reason']) {
+            if (value[key] !== undefined) {
+                const formatted = formatErrorValue(value[key]);
+                if (formatted) return formatted;
+            }
+        }
+        const entries = Object.entries(value)
+            .map(([key, item]) => {
+                const formatted = formatErrorValue(item);
+                return formatted ? `${key}: ${formatted}` : '';
+            })
+            .filter(Boolean);
+        return entries.length ? entries.join('; ') : JSON.stringify(value);
+    }
+    return String(value);
+}
+
 /**
- * Purchase pixels using Digipogs transfer via WebSocket
- * @param {Object} formbarSocket - Socket.io client connection to Formbar
+ * Purchase pixels using a one-way Formbar exchange
+ * @param {string} formbarApiBase - Formbar API base including /api/v1
+ * @param {string} accessToken - Formbar user's OAuth access token
  * @param {number} fromUserId - User's Formbar ID (sender)
- * @param {number} toAccountId - Application account ID (receiver)
+ * @param {number} toAccountId - Application user or pool ID (receiver)
+ * @param {'user'|'pool'} toAccountType - Receiver type
  * @param {number} packSize - Size of pack to purchase
- * @param {string|number} pin - User's PIN for the transfer (will be converted to number)
+ * @param {string} pin - User's PIN
  * @param {number} amount - Amount of digipogs to transfer
  * @returns {Promise<Object>} Result of the purchase
  */
-function purchasePixels(formbarSocket, fromUserId, toAccountId, packSize, pin, amount) {
-    return new Promise((resolve, reject) => {
-        if (!formbarSocket || !formbarSocket.connected) {
-            reject(new Error('Not connected to Formbar'));
-            return;
-        }
+async function purchasePixels(formbarApiBase, accessToken, fromUserId, toAccountId, toAccountType, packSize, pin, amount) {
+    if (typeof accessToken !== 'string' || !accessToken.trim()) {
+        throw new Error('Formbar login expired. Please sign in again.');
+    }
 
-        // Convert PIN to number (as required by Formbar API)
-        const pinNumber = typeof pin === 'string' ? parseInt(pin, 10) : pin;
-        
-        if (isNaN(pinNumber)) {
-            reject(new Error('Invalid PIN'));
-            return;
-        }
+    if (!/^\d{4,6}$/.test(String(pin))) {
+        throw new Error('Invalid PIN');
+    }
 
-        // Set up one-time listener for transfer response
-        const responseHandler = (response) => {
-            formbarSocket.off('transferResponse', responseHandler);
-            
-            if (response.success) {
-                resolve({
-                    success: true,
-                    packSize: packSize,
-                    pixelsPurchased: packSize,
-                    digipogsSpent: amount,
-                    discountPercent: PRICING[packSize].discount,
-                    message: response.message
-                });
-            } else {
-                reject(new Error(response.message || 'Transfer failed'));
-            }
-        };
-
-        // Listen for transfer response
-        formbarSocket.once('transferResponse', responseHandler);
-
-        // Send transfer request
-        formbarSocket.emit('transferDigipogs', {
-            from: fromUserId,
-            to: toAccountId,
-            amount: amount,
-            reason: `Purchase ${packSize} pixels`,
-            pin: pinNumber,
-            pool: true
-        });
-
-        // Set timeout in case no response is received
-        setTimeout(() => {
-            formbarSocket.off('transferResponse', responseHandler);
-            reject(new Error('Transfer timeout - no response from Formbar'));
-        }, 10000); // 10 second timeout
+    const response = await fetch(`${formbarApiBase}/exchanges`, {
+        method: 'POST',
+        headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json'
+        },
+        body: JSON.stringify({
+            from: {
+                id: Number(fromUserId),
+                type: 'user',
+                offer: { '0': amount },
+                pin: String(pin)
+            },
+            to: {
+                id: Number(toAccountId),
+                type: toAccountType,
+                request: {}
+            },
+            reason: `Purchase ${packSize} pixels`
+        }),
+        signal: AbortSignal.timeout(10000)
     });
+
+    let payload;
+    try {
+        payload = await response.json();
+    } catch {
+        throw new Error(`Formbar exchange failed (HTTP ${response.status})`);
+    }
+
+    if (response.status === 201) {
+        throw new Error(
+            formatErrorValue(payload?.message) ||
+            formatErrorValue(payload?.error) ||
+            'Formbar exchange is pending approval; pixels were not credited.'
+        );
+    }
+
+    if (!response.ok || !payload?.success) {
+        throw new Error(
+            formatErrorValue(payload?.message) ||
+            formatErrorValue(payload?.error) ||
+            `Formbar exchange failed (HTTP ${response.status})`
+        );
+    }
+
+    return {
+        success: true,
+        exchangeId: payload.data?.exchangeId,
+        packSize,
+        pixelsPurchased: packSize,
+        digipogsSpent: amount,
+        discountPercent: PRICING[packSize].discount,
+        message: payload.message
+    };
 }
 
 module.exports = {
@@ -87,4 +130,3 @@ module.exports = {
     purchasePixels,
     PRICING
 };
-
