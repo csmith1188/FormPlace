@@ -1,9 +1,26 @@
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
+const { hasInfinitePixels } = require('../lib/pixel-permissions');
 
 const DB_PATH = path.join(__dirname, '..', 'database', 'place.db');
 
 let db = null;
+let databaseQueue = Promise.resolve();
+
+async function withDatabaseLock(callback) {
+    const previousOperation = databaseQueue;
+    let releaseOperation;
+    databaseQueue = new Promise((resolve) => {
+        releaseOperation = resolve;
+    });
+    await previousOperation;
+
+    try {
+        return await callback();
+    } finally {
+        releaseOperation();
+    }
+}
 
 // Initialize database connection
 function initDB() {
@@ -44,8 +61,7 @@ function getDB() {
     return db;
 }
 
-// Query helper
-function query(sql, params = []) {
+function queryUnlocked(sql, params = []) {
     return new Promise((resolve, reject) => {
         getDB().all(sql, params, (err, rows) => {
             if (err) {
@@ -57,8 +73,11 @@ function query(sql, params = []) {
     });
 }
 
-// Run helper (for INSERT, UPDATE, DELETE)
-function run(sql, params = []) {
+function query(sql, params = []) {
+    return withDatabaseLock(() => queryUnlocked(sql, params));
+}
+
+function runUnlocked(sql, params = []) {
     return new Promise((resolve, reject) => {
         getDB().run(sql, params, function(err) {
             if (err) {
@@ -68,6 +87,11 @@ function run(sql, params = []) {
             }
         });
     });
+}
+
+// Run helper (for INSERT, UPDATE, DELETE)
+function run(sql, params = []) {
+    return withDatabaseLock(() => runUnlocked(sql, params));
 }
 
 // Get user by Formbar ID
@@ -152,6 +176,77 @@ async function placePixel(x, y, color, userId) {
     await run('INSERT INTO canvas (x, y, color, user_id) VALUES (?, ?, ?, ?)', [x, y, color, userId]);
 }
 
+async function clearCanvas() {
+    await run('DELETE FROM canvas');
+}
+
+async function placePixelBatch(pixels, userId) {
+    return withDatabaseLock(async () => {
+        await runUnlocked('BEGIN IMMEDIATE');
+
+        try {
+            const users = await queryUnlocked(
+                'SELECT pixel_balance, formbar_id FROM users WHERE id = ?',
+                [userId]
+            );
+            const user = users[0];
+            if (!user) {
+                await runUnlocked('ROLLBACK');
+                return { error: 'User not found' };
+            }
+
+            const currentPixels = await queryUnlocked(`
+                SELECT c.x, c.y, c.color
+                FROM canvas c
+                INNER JOIN (
+                    SELECT x, y, MAX(placed_at) AS max_time
+                    FROM canvas
+                    GROUP BY x, y
+                ) latest ON c.x = latest.x AND c.y = latest.y AND c.placed_at = latest.max_time
+            `);
+            const colorsByCoordinate = new Map(
+                currentPixels.map((pixel) => [`${pixel.x},${pixel.y}`, pixel.color])
+            );
+            const desiredPixels = new Map(
+                pixels.map((pixel) => [`${pixel.x},${pixel.y}`, pixel])
+            );
+            const changedPixels = Array.from(desiredPixels.values()).filter((pixel) => {
+                const currentColor = colorsByCoordinate.get(`${pixel.x},${pixel.y}`) || '#D3D3D3';
+                return currentColor.toLowerCase() !== pixel.color.toLowerCase();
+            });
+            const userHasInfinitePixels = hasInfinitePixels(user);
+
+            if (!userHasInfinitePixels && user.pixel_balance < changedPixels.length) {
+                await runUnlocked('ROLLBACK');
+                return { error: 'Too little pixels' };
+            }
+
+            for (const pixel of changedPixels) {
+                await runUnlocked(
+                    'INSERT INTO canvas (x, y, color, user_id) VALUES (?, ?, ?, ?)',
+                    [pixel.x, pixel.y, pixel.color, userId]
+                );
+            }
+
+            const newBalance = userHasInfinitePixels
+                ? user.pixel_balance
+                : user.pixel_balance - changedPixels.length;
+            if (!userHasInfinitePixels && changedPixels.length > 0) {
+                await runUnlocked('UPDATE users SET pixel_balance = ? WHERE id = ?', [newBalance, userId]);
+            }
+
+            await runUnlocked('COMMIT');
+            return {
+                pixels: changedPixels,
+                balance: userHasInfinitePixels ? '∞' : newBalance
+            };
+        } catch (error) {
+            await runUnlocked('ROLLBACK');
+            throw error;
+        }
+    });
+}
+
 // Get the latest color at a specific coordinate (or null if none)
 async function getPixelColorAt(x, y) {
     const rows = await query(
@@ -201,6 +296,8 @@ module.exports = {
     getAllPixelsForReplay,
     getCanvasAs2D,
     placePixel,
+    clearCanvas,
+    placePixelBatch,
     getPixelColorAt,
     createTransaction,
     closeDB

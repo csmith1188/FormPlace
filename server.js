@@ -9,10 +9,11 @@ const SQLiteStore = require('connect-sqlite3')(session);
 const rateLimit = require('express-rate-limit');
 const { PNG } = require('pngjs');
 
-const { initDB, getCanvasState, placePixel, getUserById, updateUserBalance, createTransaction, getAllPixelsForReplay, getCanvasAs2D, getPixelColorAt } = require('./utils/db');
+const { initDB, getCanvasState, placePixelBatch, clearCanvas, getUserById, updateUserBalance, createTransaction, getAllPixelsForReplay, getCanvasAs2D } = require('./utils/db');
 const { router: authRouter, isAuthenticated } = require('./routes/auth');
 const { calculatePrice, purchasePixels } = require('./utils/digipogs');
 const { validateCoordinates, validateColor } = require('./utils/canvas');
+const { hasInfinitePixels, canClearCanvas } = require('./lib/pixel-permissions');
 const { getFormbarApiBase } = require('./lib/formbar-urls');
 const { parseFormbarPoolId } = require('./lib/formbar-pool');
 
@@ -26,14 +27,44 @@ const FORMBAR_API_BASE = getFormbarApiBase();
 const THIS_URL = (process.env.THIS_URL || `http://localhost:${PORT}`).replace(/\/login\/?$/i, '').replace(/\/+$/, '');
 const APP_POOL_ID = parseFormbarPoolId(process.env.APP_POOL_ID);
 
-const INFINITE_PIXELS_FORMBAR_ID = 98;
-
-function hasInfinitePixels(user) {
-    return user && Number(user.formbar_id) === INFINITE_PIXELS_FORMBAR_ID;
-}
-
 function getDisplayedPixelBalance(user) {
     return hasInfinitePixels(user) ? '∞' : user.pixel_balance;
+}
+
+async function handlePixelPlacement(socket, pixels) {
+    if (!Array.isArray(pixels) || pixels.length === 0 || pixels.length > 8192) {
+        socket.emit('error', { message: 'Invalid pixel batch' });
+        return;
+    }
+
+    for (const pixel of pixels) {
+        if (!pixel || !validateCoordinates(pixel.x, pixel.y)) {
+            socket.emit('error', { message: 'Invalid coordinates' });
+            return;
+        }
+        if (!validateColor(pixel.color)) {
+            socket.emit('error', { message: 'Invalid color' });
+            return;
+        }
+    }
+
+    try {
+        const result = await placePixelBatch(pixels, socket.userId);
+        if (result.error) {
+            socket.emit('error', { message: result.error });
+            return;
+        }
+
+        if (result.balance !== '∞') {
+            socket.emit('balanceUpdate', result.balance);
+        }
+        for (const pixel of result.pixels) {
+            io.emit('canvasUpdate', pixel);
+        }
+    } catch (error) {
+        console.error('Error placing pixels:', error);
+        socket.emit('error', { message: 'Failed to place pixels' });
+    }
 }
 
 function getPositiveIntEnv(name, fallback) {
@@ -212,7 +243,8 @@ app.get('/', isAuthenticated, async (req, res) => {
                 displayName: req.session.user,
                 pixelBalance: user ? getDisplayedPixelBalance(user) : 0,
                 userId: req.session.userId,
-                hasInfinitePixels: hasInfinitePixels(user)
+                hasInfinitePixels: hasInfinitePixels(user),
+                canClearCanvas: canClearCanvas(user)
             },
             canvasState: canvasState
         });
@@ -319,54 +351,22 @@ io.on('connection', async (socket) => {
         console.error('Error sending initial state:', error);
     }
 
-    // Handle pixel placement
-    socket.on('placePixel', async (data) => {
+    socket.on('placePixel', (data) => handlePixelPlacement(socket, [data]));
+    socket.on('placePixels', (data) => handlePixelPlacement(socket, data?.pixels));
+
+    socket.on('clearCanvas', async () => {
         try {
-            const { x, y, color } = data;
-            
-            // Validate input
-            if (!validateCoordinates(x, y)) {
-                socket.emit('error', { message: 'Invalid coordinates' });
-                return;
-            }
-            
-            if (!validateColor(color)) {
-                socket.emit('error', { message: 'Invalid color' });
-                return;
-            }
-
-            // Get user and check balance
             const user = await getUserById(socket.userId);
-            if (!user) {
-                socket.emit('error', { message: 'User not found' });
+            if (!canClearCanvas(user)) {
+                socket.emit('error', { message: 'You are not allowed to clear the map' });
                 return;
             }
-            const infinitePixels = hasInfinitePixels(user);
 
-            // Check current color at this coordinate
-            const existingColor = await getPixelColorAt(x, y);
-            const isSameColor = existingColor && existingColor.toLowerCase() === color.toLowerCase();
-
-            if (!isSameColor) {
-                if (!infinitePixels && user.pixel_balance <= 0) {
-                    socket.emit('error', { message: 'Insufficient pixel balance' });
-                    return;
-                }
-            }
-
-            await placePixel(x, y, color, socket.userId);
-            
-            if (!isSameColor && !infinitePixels) {
-                const newBalance = user.pixel_balance - 1;
-                await updateUserBalance(socket.userId, newBalance);
-                socket.emit('balanceUpdate', newBalance);
-            }
-
-            // Broadcast to all clients
-            io.emit('canvasUpdate', { x, y, color });
+            await clearCanvas();
+            io.emit('canvasCleared');
         } catch (error) {
-            console.error('Error placing pixel:', error);
-            socket.emit('error', { message: 'Failed to place pixel' });
+            console.error('Error clearing canvas:', error);
+            socket.emit('error', { message: 'Failed to clear the map' });
         }
     });
 

@@ -60,6 +60,37 @@ main {
     margin-bottom: 30px;
 }
 
+.canvas-zoom-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.canvas-zoom-controls input[type="range"] {
+    width: min(220px, 42vw);
+}
+
+.canvas-zoom-controls output {
+    min-width: 48px;
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+}
+
+.canvas-viewport {
+    max-width: 100%;
+    max-height: 70vh;
+    overflow: auto;
+    margin: 0 auto;
+    overscroll-behavior: contain;
+}
+
+#canvas {
+    display: block;
+}
+
 #canvas, #replayCanvas {
     border: 2px solid #ddd;
     border-radius: 5px;
@@ -180,10 +211,41 @@ main {
     background: #5a6268;
 }
 
+.btn-danger {
+    background: #b02a37;
+    color: white;
+}
+
+.btn-danger:hover {
+    background: #8f1f2b;
+}
+
 #colorDropper.active {
     background: #0d6efd;
     color: white;
     box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.25);
+}
+
+.drawing-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.drawing-tool.active {
+    background: #198754;
+    color: white;
+    box-shadow: 0 0 0 3px rgba(25, 135, 84, 0.2);
+}
+
+.tool-status {
+    min-height: 1.4em;
+    color: #555;
+}
+
+.tool-status.error {
+    color: #b02a37;
+    font-weight: 600;
 }
 
 /* Modal Styles */

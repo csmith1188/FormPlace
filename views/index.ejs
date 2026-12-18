@@ -27,7 +27,17 @@
 
         <main>
             <div class="canvas-container">
-                <canvas id="canvas" width="128" height="64"></canvas>
+                <div class="canvas-zoom-controls" role="group" aria-label="Canvas zoom controls">
+                    <button type="button" id="zoomOut" class="btn btn-secondary" aria-label="Zoom out">-</button>
+                    <label for="canvasZoom">Zoom</label>
+                    <input type="range" id="canvasZoom" min="1" max="4" step="0.25" value="1">
+                    <button type="button" id="zoomIn" class="btn btn-secondary" aria-label="Zoom in">+</button>
+                    <button type="button" id="zoomReset" class="btn btn-secondary">Reset</button>
+                    <output id="zoomDisplay" for="canvasZoom">100%</output>
+                </div>
+                <div class="canvas-viewport">
+                    <canvas id="canvas" width="128" height="64"></canvas>
+                </div>
                 <div class="canvas-info">
                     <p>Click on the canvas to place a pixel</p>
                     <% if (user.hasInfinitePixels) { %>
@@ -42,9 +52,18 @@
 
             <div class="controls">
                 <div class="color-picker-container">
+                    <div class="drawing-tools" role="group" aria-label="Drawing tools">
+                        <button type="button" class="btn btn-secondary drawing-tool active" data-tool="pixel" aria-pressed="true">Pixel</button>
+                        <button type="button" class="btn btn-secondary drawing-tool" data-tool="bucket" aria-pressed="false">Bucket</button>
+                        <button type="button" class="btn btn-secondary drawing-tool" data-tool="line" aria-pressed="false">Line</button>
+                    </div>
                     <label for="colorPicker">Choose a color:</label>
                     <input type="color" id="colorPicker" value="#FFFFFF">
                     <button type="button" id="colorDropper" class="btn btn-secondary">Dropper</button>
+                    <p id="toolStatus" class="tool-status" role="status" aria-live="polite">Pixel tool selected</p>
+                    <% if (user.canClearCanvas) { %>
+                        <button type="button" id="clearCanvasBtn" class="btn btn-danger">Clear Map</button>
+                    <% } %>
                 </div>
 
                 <% if (!user.hasInfinitePixels) { %>
